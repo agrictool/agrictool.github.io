@@ -21,3 +21,7 @@ export const CATEGORIES = [
 // Official websites opened when a logo is clicked
 export const RAISSAT_URL = 'https://raissat.org'
 export const TECHBASE_URL = 'https://techbasengr.com.ng'
+
+// Certificate wording (editable in Admin -> Settings; these are the defaults)
+export const CERT_PROGRAMME_TITLE = 'Preparing the Next Generation for Digital Agriculture and Digital Food Systems'
+export const CERT_SECONDARY_TITLE = 'Director for Research Implementation, RAISSAT'

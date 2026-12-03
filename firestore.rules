@@ -71,7 +71,8 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/inviteCodes/$(request.resource.data.inviteCodeHash)).data.used == true &&
         getAfter(/databases/$(database)/documents/registrationCounter/state).data.count ==
           get(/databases/$(database)/documents/registrationCounter/state).data.count + 1 &&
-        getAfter(/databases/$(database)/documents/registrationCounter/state).data.count <= 60;
+        getAfter(/databases/$(database)/documents/registrationCounter/state).data.count <=
+          getAfter(/databases/$(database)/documents/registrationCounter/state).data.get('limit', 60);
       allow update: if (
         // Participant can update limited fields only
         (isOwner(uid) && isActive() &&
@@ -86,15 +87,14 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ── Invitation codes (registration is invitation-only, maximum 60) ─────────
+    // ── Invitation codes (registration is invitation-only; the admin sets the limit) ──
     // Document ID = SHA-256 hash of the code. A visitor can look up ONE code by its hash (to
     // learn if it is valid/unused) but nobody can list them. Real codes are in inviteCodeSecrets.
     match /inviteCodes/{codeHash} {
       allow get: if true;
       allow list: if isAdmin();
-      // Seeding by the administrator: only until the counter exists (i.e. before registration opens)
+      // The administrator can add new codes at any time (existing codes can never be changed)
       allow create: if isAdmin() &&
-        !exists(/databases/$(database)/documents/registrationCounter/state) &&
         request.resource.data.keys().hasOnly(['used', 'createdAt']) &&
         request.resource.data.used == false;
       // A code is consumed only by the new user's own registration transaction, exactly once
@@ -112,24 +112,40 @@ service cloud.firestore {
     match /inviteCodeSecrets/{codeHash} {
       allow read: if isAdmin();
       allow create: if isAdmin() &&
-        !exists(/databases/$(database)/documents/registrationCounter/state) &&
         request.resource.data.keys().hasOnly(['code', 'createdAt']) &&
         request.resource.data.code.matches('[A-Z]{6}');
       allow update, delete: if false;
     }
 
-    // Count of successful registrations. Starts at 0, can only go up by 1, never above 60.
+    // Registration counter: `count` = successful registrations, `limit` = slots the admin has opened.
+    // A registrant can only add exactly 1 to count, never above limit. An admin can only RAISE the
+    // limit (never lower it, never change count). A missing limit means the original 60.
     match /registrationCounter/state {
       allow get: if true;
       allow create: if isAdmin() &&
-        request.resource.data.keys().hasOnly(['count']) &&
-        request.resource.data.count == 0;
-      allow update: if isSignedIn() &&
-        request.resource.data.keys().hasOnly(['count']) &&
+        request.resource.data.keys().hasOnly(['count', 'limit']) &&
+        request.resource.data.count == 0 &&
+        request.resource.data.limit is int &&
+        request.resource.data.limit >= 1 &&
+        request.resource.data.limit <= 5000;
+      allow update: if (
+        // (a) a new registrant takes one slot
+        isSignedIn() &&
+        request.resource.data.keys().hasOnly(['count', 'limit']) &&
         request.resource.data.count == resource.data.count + 1 &&
-        request.resource.data.count <= 60 &&
+        request.resource.data.get('limit', 60) == resource.data.get('limit', 60) &&
+        request.resource.data.count <= resource.data.get('limit', 60) &&
         !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+      ) || (
+        // (b) the administrator opens more slots
+        isAdmin() &&
+        request.resource.data.keys().hasOnly(['count', 'limit']) &&
+        request.resource.data.count == resource.data.count &&
+        request.resource.data.limit is int &&
+        request.resource.data.limit > resource.data.get('limit', 60) &&
+        request.resource.data.limit <= 5000
+      );
       allow delete: if false;
     }
 

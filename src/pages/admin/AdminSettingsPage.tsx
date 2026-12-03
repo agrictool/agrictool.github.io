@@ -1,3 +1,4 @@
+import { CERT_PROGRAMME_TITLE, CERT_SECONDARY_TITLE } from '../../lib/constants'
 import { useState } from 'react'
 import { doc, setDoc } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
@@ -30,6 +31,7 @@ function SettingsForm() {
     projectDescription:    settings.projectDescription,
     contactEmail:          settings.contactEmail ?? '',
     contactPhone:          settings.contactPhone  ?? '',
+    programmeTitleText:    settings.certificateSettings.programmeTitleText ?? CERT_PROGRAMME_TITLE,
     projectLeadName:       settings.certificateSettings.projectLeadName,
     projectLeadTitle:      settings.certificateSettings.projectLeadTitle,
     partnerSignatoryName:  settings.certificateSettings.partnerSignatoryName,
@@ -58,6 +60,7 @@ function SettingsForm() {
         contactEmail:         form.contactEmail  || null,
         contactPhone:         form.contactPhone  || null,
         certificateSettings: {
+          programmeTitleText:   form.programmeTitleText.trim(),
           projectLeadName:      form.projectLeadName,
           projectLeadTitle:     form.projectLeadTitle,
           partnerSignatoryName:  form.partnerSignatoryName,
@@ -80,6 +83,48 @@ function SettingsForm() {
       console.error(e)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSignature = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    key: 'projectLeadSignatureUrl' | 'partnerSignatureUrl',
+  ) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !profile) return
+    const validationError = validateImage(file, 2)
+    if (validationError) { setError(validationError); return }
+    setUploading(key)
+    setError('')
+    try {
+      const result = await uploadToCloudinary(file, 'signatures', `${key}-${Date.now()}`)
+      await setDoc(doc(db, 'programmeSettings', 'current'), {
+        certificateSettings: { [key]: result.url },
+        updatedAt: new Date().toISOString(),
+        updatedBy: profile.uid,
+      }, { merge: true })
+      setSuccess('Signature uploaded. It will appear on certificates.')
+      setTimeout(() => setSuccess(''), 4000)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.')
+      console.error(err)
+    } finally {
+      setUploading(null)
+    }
+  }
+
+  const removeSignature = async (key: 'projectLeadSignatureUrl' | 'partnerSignatureUrl') => {
+    if (!profile) return
+    try {
+      await setDoc(doc(db, 'programmeSettings', 'current'), {
+        certificateSettings: { [key]: '' },
+        updatedAt: new Date().toISOString(),
+        updatedBy: profile.uid,
+      }, { merge: true })
+    } catch (err) {
+      console.error(err)
+      setError('Could not remove the signature.')
     }
   }
 
@@ -222,21 +267,55 @@ function SettingsForm() {
       {/* ── Certificate Settings ──────────────────────────────────────────── */}
       <Section title="Certificate Settings">
         <Input
-          label="Project Lead Name" required
-          value={form.projectLeadName} onChange={set('projectLeadName')}
+          label="Programme title printed on the certificate"
+          value={form.programmeTitleText} onChange={set('programmeTitleText')}
+          hint={`Default: ${CERT_PROGRAMME_TITLE}`}
         />
-        <Input
-          label="Project Lead Title" required
-          value={form.projectLeadTitle} onChange={set('projectLeadTitle')}
-        />
-        <Input
-          label="Partner Signatory Name"
-          value={form.partnerSignatoryName} onChange={set('partnerSignatoryName')}
-        />
-        <Input
-          label="Partner Signatory Title / Organisation"
-          value={form.partnerSignatoryTitle} onChange={set('partnerSignatoryTitle')}
-        />
+
+        {/* Primary signatory */}
+        <div className="border border-[#DDE3E7] rounded-lg p-4 space-y-3">
+          <p className="text-sm font-semibold text-[#12304A]">Primary signatory (left side)</p>
+          <Input
+            label="Full name" required
+            value={form.projectLeadName} onChange={set('projectLeadName')}
+          />
+          <Input
+            label="Title / position" required
+            value={form.projectLeadTitle} onChange={set('projectLeadTitle')}
+          />
+          <SignatureUpload
+            label="Digital signature (PNG with transparent background works best)"
+            url={settings.certificateSettings.projectLeadSignatureUrl}
+            uploading={uploading === 'projectLeadSignatureUrl'}
+            disabled={!!uploading}
+            onFile={e => handleSignature(e, 'projectLeadSignatureUrl')}
+            onRemove={() => removeSignature('projectLeadSignatureUrl')}
+          />
+        </div>
+
+        {/* Secondary signatory */}
+        <div className="border border-[#DDE3E7] rounded-lg p-4 space-y-3">
+          <p className="text-sm font-semibold text-[#12304A]">Secondary signatory (right side)</p>
+          <Input
+            label="Full name"
+            value={form.partnerSignatoryName} onChange={set('partnerSignatoryName')}
+            hint="Full name of the Director for Research Implementation. Leave empty to print the title only."
+          />
+          <Input
+            label="Title / position"
+            value={form.partnerSignatoryTitle} onChange={set('partnerSignatoryTitle')}
+            hint={`Default: ${CERT_SECONDARY_TITLE}`}
+          />
+          <SignatureUpload
+            label="Digital signature (optional)"
+            url={settings.certificateSettings.partnerSignatureUrl}
+            uploading={uploading === 'partnerSignatureUrl'}
+            disabled={!!uploading}
+            onFile={e => handleSignature(e, 'partnerSignatureUrl')}
+            onRemove={() => removeSignature('partnerSignatureUrl')}
+          />
+        </div>
+
         <Input
           label="Certificate ID Prefix"
           value={form.idPrefix} onChange={set('idPrefix')}
@@ -274,5 +353,39 @@ function Section({
       </h2>
       {children}
     </section>
+  )
+}
+
+/* ── Signature upload tile ─────────────────────────────────────────────────── */
+function SignatureUpload({ label, url, uploading, disabled, onFile, onRemove }: {
+  label: string
+  url?: string
+  uploading: boolean
+  disabled: boolean
+  onFile: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onRemove: () => void
+}) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-[#12304A] mb-2">{label}</p>
+      {url ? (
+        <img src={url} alt="Signature preview" className="h-14 max-w-[220px] object-contain bg-white border border-[#DDE3E7] rounded mb-2 p-1" />
+      ) : (
+        <div className="h-14 w-40 bg-[#F9FBF9] border border-dashed border-[#DDE3E7] rounded flex items-center justify-center mb-2">
+          <span className="text-xs text-[#5A6472]">No signature</span>
+        </div>
+      )}
+      <div className="flex items-center gap-3">
+        <label className="cursor-pointer">
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} className="sr-only" disabled={disabled} />
+          <span className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 border border-[#2E7D32] text-[#2E7D32] rounded hover:bg-[#E8F5E9] transition-colors ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+            <Upload className="w-3 h-3" /> {uploading ? 'Uploading…' : url ? 'Replace signature' : 'Upload signature'}
+          </span>
+        </label>
+        {url && (
+          <button type="button" onClick={onRemove} className="text-xs text-[#C62828] hover:underline">Remove</button>
+        )}
+      </div>
+    </div>
   )
 }

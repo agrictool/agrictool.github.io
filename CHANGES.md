@@ -31,3 +31,22 @@
 
 18. **Clickable logos** – the RAISSAT logo (header, homepage, footer) opens https://raissat.org and the TechBase logo/name (homepage, footer) opens https://techbasengr.com.ng, each in a new tab. In the header the "RAISSAT Digital Food Systems" text still goes to the home page.
 19. **Programme date** – default date changed to "27th November 2026". If you already saved a date in Admin -> Settings, change it there too.
+
+## Round 6 – Certificate
+
+20. **Light theme** – ivory background, navy text, gold name and frame (was dark navy).
+21. **TechBase removed** – no collaborator logo and no "in collaboration with…" line. RAISSAT logo is now centred at the top.
+22. **Title** – "AI, DATA AND INNOVATION FROM FARM TO FORK" is now "DATA FROM FARM TO FORK".
+23. **Bigger, fitted text** – every line is larger and auto-shrinks/wraps to stay inside the frame (long names included). Date and place are now printed on the face of the certificate. Placeholder signatories in [brackets] are no longer printed: with no partner signatory the certificate shows a single centred signature.
+
+## Round 7 – Admin chooses the number of slots
+
+24. **Open more slots** – Admin -> Invitation Codes now lets you generate any number of new unique codes (1–200 at a time) or paste your own, copy/download them, and save. Each saved code opens one more registration slot. The limit is no longer fixed at 60.
+25. **Rules** – `registrationCounter/state` has `count` + `limit`; only an admin can raise the limit, never lower it. The register page shows "closed" with the real number when the limit is reached, and re-opens by itself when you add codes.
+26. The code table shows when each code was added, so batches are easy to tell apart.
+
+## Round 8 – Certificate revisions (this build includes everything from v7 and v8)
+
+27. **White background** – the certificate page is now plain white.
+28. **Shorter title** – "Preparing the Next Generation for Digital Agriculture and Digital Food Systems" (no subtitle), split evenly over two lines. Editable in Admin -> Settings -> "Programme title printed on the certificate". The website's programme title default uses the same wording.
+29. **Two signatories** – primary (left) and secondary (right, default title "Director for Research Implementation, RAISSAT"). Each has a name, title and an optional uploaded digital signature (Admin -> Settings -> Certificate Settings). If the secondary name is empty only the title is printed.

@@ -1,3 +1,4 @@
+import { CERT_PROGRAMME_TITLE, CERT_SECONDARY_TITLE } from '../lib/constants'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../lib/firebase'
@@ -7,7 +8,7 @@ const DEFAULT_SETTINGS: ProgrammeSettings = {
   preSurveyState: 'not_open',
   postSurveyState: 'not_open',
   certificatePhaseState: 'not_open',
-  programmeTitle: 'Preparing the Next Generation for Digital Food Systems: AI, Data, and Innovation from Farm to Fork',
+  programmeTitle: CERT_PROGRAMME_TITLE,
   programmeDate: '27th November 2026',
   programmeLocation: 'Akure, Nigeria',
   collaboratorName: 'Federal University of Technology, Akure (FUTA), School of Agriculture and Agricultural Technology (SAAT)',
@@ -21,8 +22,9 @@ const DEFAULT_SETTINGS: ProgrammeSettings = {
     coveringTopics: 'Precision Agriculture, AI Diagnostics, GIS & Remote Sensing, Food Traceability, Laboratory Data Systems, and Practical Problem-Solving Challenges.',
     projectLeadName: 'Oladipo Esther Modupe',
     projectLeadTitle: 'Project Lead, RAISSAT Community Impact Project',
-    partnerSignatoryName: '[Partner Authorized Signatory]',
-    partnerSignatoryTitle: '[Title / Organization]',
+    programmeTitleText: CERT_PROGRAMME_TITLE,
+    partnerSignatoryName: '',
+    partnerSignatoryTitle: CERT_SECONDARY_TITLE,
     idPrefix: 'DFS',
     templateVersion: 1,
     backgroundColour: '#12304A',

@@ -1,3 +1,4 @@
+import { CERT_PROGRAMME_TITLE, CERT_SECONDARY_TITLE } from '../../lib/constants'
 import { useState, useEffect } from 'react'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
@@ -46,192 +47,237 @@ function placeLogo(pdf: any, dataUrl: string, x: number, y: number, w: number, h
   }
 }
 
+// ── Certificate design (light theme) ──────────────────────────────────────────
+type RGB = [number, number, number]
+const NAVY: RGB = [18, 48, 74]
+const SLATE: RGB = [62, 86, 110]
+const GOLD: RGB = [200, 160, 40]
+const GOLD_DARK: RGB = [150, 110, 8]
+const GREEN: RGB = [46, 125, 50]
+const PT = 0.3528 // millimetres per point
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Pdf = any
+
+/** Shrinks the font (never below minSize) until one line fits maxW. Returns the size used. */
+function fitLine(pdf: Pdf, text: string, maxW: number, size: number, minSize: number): number {
+  let s = size
+  pdf.setFontSize(s)
+  while (s > minSize && pdf.getTextWidth(text) > maxW) {
+    s -= 0.5
+    pdf.setFontSize(s)
+  }
+  return s
+}
+
+/** Centred, wrapped text that shrinks until it fits in maxLines. Returns the y of the last line. */
+function paragraph(
+  pdf: Pdf, text: string, cx: number, y: number, maxW: number,
+  size: number, minSize: number, maxLines: number,
+): number {
+  let s = size
+  pdf.setFontSize(s)
+  let lines: string[] = pdf.splitTextToSize(text, maxW)
+  while (lines.length > maxLines && s > minSize) {
+    s -= 0.5
+    pdf.setFontSize(s)
+    lines = pdf.splitTextToSize(text, maxW)
+  }
+  const lineH = s * PT * 1.4
+  lines.forEach((line, i) => pdf.text(line, cx, y + i * lineH, { align: 'center' }))
+  return y + (lines.length - 1) * lineH
+}
+
+/** Centred title on one line if it fits, otherwise split into two evenly balanced lines. */
+function balancedTitle(pdf: Pdf, text: string, cx: number, y: number, maxW: number, size: number, minSize: number): number {
+  const words = text.split(/\s+/)
+  let s = size
+  let lines: string[] = [text]
+  for (;;) {
+    pdf.setFontSize(s)
+    lines = [text]
+    if (pdf.getTextWidth(text) > maxW * 0.8 && words.length > 1) {
+      let bestW = Infinity
+      for (let i = 1; i < words.length; i++) {
+        const a = words.slice(0, i).join(' ')
+        const b = words.slice(i).join(' ')
+        const w = Math.max(pdf.getTextWidth(a), pdf.getTextWidth(b))
+        if (w < bestW) { bestW = w; lines = [a, b] }
+      }
+    }
+    const widest = Math.max(...lines.map(l => pdf.getTextWidth(l)))
+    if (widest <= maxW || s <= minSize) break
+    s -= 0.5
+  }
+  const lineH = s * PT * 1.4
+  lines.forEach((l, i) => pdf.text(l, cx, y + i * lineH, { align: 'center' }))
+  return y + (lines.length - 1) * lineH
+}
+
 function drawCertPDF(
   certRecord: CertificateRecord,
   settings: ReturnType<typeof useSettings>['settings'],
-  logos: { raissat: string | null; collaborator: string | null } = { raissat: null, collaborator: null },
+  logos: { raissat: string | null; leadSignature: string | null; partnerSignature: string | null } =
+    { raissat: null, leadSignature: null, partnerSignature: null },
 ): jsPDF {
   const cs = settings.certificateSettings
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }) as any
-  const W = 297, H = 210
+  const pdf: Pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  const W = 297, H = 210, cx = W / 2
 
-  // Navy background
-  pdf.setFillColor(18, 48, 74)
+  // White background
+  pdf.setFillColor(255, 255, 255)
   pdf.rect(0, 0, W, H, 'F')
 
-  // Subtle dot grid
-  pdf.setFillColor(255, 255, 255)
-  for (let x = 12; x < W - 10; x += 14) {
-    for (let y = 12; y < H - 10; y += 14) {
-      pdf.setFillColor(255, 255, 255)
-      pdf.setDrawColor(255, 255, 255)
-      pdf.setGState(pdf.GState({ opacity: 0.04 }))
-      pdf.rect(x, y, 1.2, 1.2, 'F')
-    }
-  }
+  // Soft decorative circles
+  pdf.setGState(pdf.GState({ opacity: 0.07 }))
+  pdf.setFillColor(...GREEN)
+  pdf.ellipse(30, 25, 55, 55, 'F')
+  pdf.setGState(pdf.GState({ opacity: 0.1 }))
+  pdf.setFillColor(...GOLD)
+  pdf.ellipse(W - 20, H - 15, 70, 70, 'F')
   pdf.setGState(pdf.GState({ opacity: 1 }))
 
-  // Large decorative circles
-  pdf.setFillColor(46, 125, 50)
-  pdf.setGState(pdf.GState({ opacity: 0.08 }))
-  pdf.ellipse(35, 28, 58, 58, 'F')
-  pdf.setFillColor(212, 175, 55)
-  pdf.ellipse(W - 25, H - 22, 72, 72, 'F')
-  pdf.setGState(pdf.GState({ opacity: 1 }))
-
-  // Gold top bar
-  pdf.setFillColor(212, 175, 55)
+  // Top gold bar, bottom green bar, double frame
+  pdf.setFillColor(...GOLD)
   pdf.rect(0, 0, W, 3, 'F')
-
-  // Green bottom bar
-  pdf.setFillColor(46, 125, 50)
+  pdf.setFillColor(...GREEN)
   pdf.rect(0, H - 2, W, 2, 'F')
+  pdf.setDrawColor(...GOLD)
+  pdf.setLineWidth(0.9)
+  pdf.rect(8, 8, W - 16, H - 16, 'S')
+  pdf.setDrawColor(185, 197, 208)
+  pdf.setLineWidth(0.25)
+  pdf.rect(10.5, 10.5, W - 21, H - 21, 'S')
 
-  // ── RAISSAT Logo area (top left) ────────────────────────────────────────────
+  // ── RAISSAT logo (centred at the top) ────────────────────────────────────────
   if (logos.raissat) {
-    pdf.setFillColor(255, 255, 255)
-    pdf.roundedRect(12, 6, 32, 16, 2, 2, 'F')
-    placeLogo(pdf, logos.raissat, 13, 7, 30, 14)
+    placeLogo(pdf, logos.raissat, cx - 22, 13, 44, 20)
   } else {
-    pdf.setFillColor(255, 255, 255)
-    pdf.setGState(pdf.GState({ opacity: 0.1 }))
-    pdf.roundedRect(12, 6, 32, 16, 2, 2, 'F')
-    pdf.setGState(pdf.GState({ opacity: 1 }))
-    pdf.setTextColor(255, 255, 255)
     pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(8)
-    pdf.text('RAISSAT', 16, 14)
+    pdf.setFontSize(18)
+    pdf.setTextColor(...NAVY)
+    pdf.text('RAISSAT', cx, 24, { align: 'center' })
     pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(5.5)
-    pdf.setTextColor(180, 210, 230)
-    pdf.text('Community Impact Project', 16, 18)
+    pdf.setFontSize(9)
+    pdf.setTextColor(...SLATE)
+    pdf.text('Community Impact Project', cx, 30, { align: 'center' })
   }
 
-  // ── Collaborator logo area (top right) ──────────────────────────────────────
-  if (logos.collaborator) {
-    pdf.setFillColor(255, 255, 255)
-    pdf.roundedRect(W - 44, 6, 32, 16, 2, 2, 'F')
-    placeLogo(pdf, logos.collaborator, W - 43, 7, 30, 14)
-  } else {
-    pdf.setFillColor(255, 255, 255)
-    pdf.setGState(pdf.GState({ opacity: 0.1 }))
-    pdf.roundedRect(W - 44, 6, 32, 16, 2, 2, 'F')
-    pdf.setGState(pdf.GState({ opacity: 1 }))
-    pdf.setTextColor(255, 255, 255)
-    pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(8)
-    pdf.text('FUTA', W - 40, 14)
-    pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(5.5)
-    pdf.setTextColor(180, 210, 230)
-    pdf.text('Akure, Nigeria', W - 40, 18)
-  }
-
-  // ── Certificate title ────────────────────────────────────────────────────────
+  // ── Title ────────────────────────────────────────────────────────────────────
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(11)
-  pdf.setTextColor(255, 255, 255)
-  pdf.text(cs.titleText, W / 2, 34, { align: 'center' })
-
-  // Gold rule
-  pdf.setDrawColor(212, 175, 55)
-  pdf.setLineWidth(0.7)
-  pdf.line(W / 2 - 60, 39, W / 2 + 60, 39)
+  pdf.setTextColor(...NAVY)
+  fitLine(pdf, cs.titleText, 240, 24, 13)
+  pdf.text(cs.titleText, cx, 45, { align: 'center' })
+  pdf.setDrawColor(...GOLD)
+  pdf.setLineWidth(0.8)
+  pdf.line(cx - 70, 50, cx + 70, 50)
 
   // ── "This is awarded to" ─────────────────────────────────────────────────────
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(7)
-  pdf.setTextColor(160, 195, 220)
-  pdf.text(cs.awardedToLabel, W / 2, 47, { align: 'center' })
+  pdf.setTextColor(...SLATE)
+  fitLine(pdf, cs.awardedToLabel, 200, 12, 8)
+  pdf.text(cs.awardedToLabel, cx, 59, { align: 'center' })
 
   // ── Recipient name ───────────────────────────────────────────────────────────
   const name = certRecord.nameAtIssuance
-  const nameSz = name.length > 38 ? 20 : name.length > 28 ? 24 : 28
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(nameSz)
-  pdf.setTextColor(212, 175, 55)
-  pdf.text(name, W / 2, 60, { align: 'center' })
+  pdf.setTextColor(...GOLD_DARK)
+  fitLine(pdf, name, 250, 36, 18)
+  pdf.text(name, cx, 74, { align: 'center' })
+  const half = Math.min(125, pdf.getTextWidth(name) / 2 + 12)
+  pdf.setDrawColor(...GOLD)
+  pdf.setLineWidth(0.5)
+  pdf.line(cx - half, 78.5, cx + half, 78.5)
 
   // ── Body ─────────────────────────────────────────────────────────────────────
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(7.5)
-  pdf.setTextColor(180, 205, 225)
-  pdf.text(cs.bodyText, W / 2, 72, { align: 'center' })
+  pdf.setTextColor(...SLATE)
+  const bodyEnd = paragraph(pdf, cs.bodyText, cx, 89, 245, 13.5, 9, 2)
 
-  // Programme title (two lines)
+  // ── Programme title (from Settings; shortened default) ───────────────────────
+  const programmeTitle = (cs.programmeTitleText ?? '').trim() || CERT_PROGRAMME_TITLE
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(8.5)
-  pdf.setTextColor(255, 255, 255)
-  pdf.text('PREPARING THE NEXT GENERATION FOR DIGITAL FOOD SYSTEMS:', W / 2, 80, { align: 'center' })
-  pdf.text('AI, DATA AND INNOVATION FROM FARM TO FORK', W / 2, 87, { align: 'center' })
+  pdf.setTextColor(...NAVY)
+  const progEnd = balancedTitle(pdf, programmeTitle, cx, bodyEnd + 12, 255, 18, 12)
 
-  // Organisation line
+  // ── Organiser, date and place ────────────────────────────────────────────────
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(7)
-  pdf.setTextColor(140, 175, 210)
-  const orgText = `Organized by RAISSAT in collaboration with ${certRecord.collaboratorName}`
-  pdf.text(orgText, W / 2, 96, { align: 'center', maxWidth: 210 })
-
-  // Topics line
-  pdf.setFontSize(6.5)
-  pdf.setTextColor(120, 160, 200)
-  pdf.text(`Covering: ${cs.coveringTopics}`, W / 2, 104, { align: 'center', maxWidth: 210 })
-
-  // Green accent divider
-  pdf.setDrawColor(46, 125, 50)
-  pdf.setLineWidth(0.5)
-  pdf.line(18, 112, W - 18, 112)
-
-  // ── Signature blocks ──────────────────────────────────────────────────────────
-  const sigY = 128
-  // Left
-  pdf.setDrawColor(100, 130, 155)
-  pdf.setLineWidth(0.3)
-  pdf.line(18, sigY, 105, sigY)
+  pdf.setTextColor(...SLATE)
+  const orgEnd = paragraph(
+    pdf,
+    'Organized by the Research Applied Institute for Sustainability in Science, Agriculture and Technology (RAISSAT)',
+    cx, progEnd + 11.5, 255, 12, 8.5, 2,
+  )
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(7.5)
-  pdf.setTextColor(255, 255, 255)
-  pdf.text(cs.projectLeadName, 18, sigY + 6)
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(6.5)
-  pdf.setTextColor(150, 185, 215)
-  pdf.text(cs.projectLeadTitle, 18, sigY + 11)
+  pdf.setTextColor(...NAVY)
+  fitLine(pdf, `${certRecord.programmeDate} · ${certRecord.programmeLocation}`, 255, 13, 8)
+  pdf.text(`${certRecord.programmeDate} · ${certRecord.programmeLocation}`, cx, orgEnd + 8, { align: 'center' })
 
-  // Right
-  pdf.line(W - 105, sigY, W - 18, sigY)
-  pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(7.5)
-  pdf.setTextColor(255, 255, 255)
-  pdf.text(cs.partnerSignatoryName || '[Partner Signatory]', W - 105, sigY + 6)
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(6.5)
-  pdf.setTextColor(150, 185, 215)
-  pdf.text(cs.partnerSignatoryTitle || '[Title / Organisation]', W - 105, sigY + 11)
+  // ── Topics covered ───────────────────────────────────────────────────────────
+  pdf.setFont('helvetica', 'italic')
+  pdf.setTextColor(...SLATE)
+  paragraph(pdf, `Covering: ${cs.coveringTopics}`, cx, orgEnd + 18, 250, 11, 8, 3)
 
-  // ── Gold seal ─────────────────────────────────────────────────────────────────
-  const sx = W - 28, sy = H - 22
-  pdf.setFillColor(212, 175, 55)
-  pdf.setGState(pdf.GState({ opacity: 0.18 }))
-  pdf.ellipse(sx, sy, 14, 14, 'F')
+  // ── Signatures: primary (left) and secondary (right) ─────────────────────────
+  const sigY = 172
+  const real = (v?: string) => !!v && v.trim() !== '' && !v.trim().startsWith('[')
+  const signBlock = (centreX: number, signer: string, title: string, signature: string | null) => {
+    if (signature) placeLogo(pdf, signature, centreX - 30, sigY - 19, 60, 18)
+    pdf.setDrawColor(110, 125, 140)
+    pdf.setLineWidth(0.4)
+    pdf.line(centreX - 45, sigY, centreX + 45, sigY)
+    let ty = sigY + 6.5
+    if (signer) {
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(...NAVY)
+      fitLine(pdf, signer, 90, 11.5, 8)
+      pdf.text(signer, centreX, ty, { align: 'center' })
+      ty += 5.5
+    }
+    if (title) {
+      pdf.setFont('helvetica', 'normal')
+      pdf.setTextColor(...SLATE)
+      fitLine(pdf, title, 90, 9.5, 7)
+      pdf.text(title, centreX, ty, { align: 'center' })
+    }
+  }
+  signBlock(
+    68,
+    real(cs.projectLeadName) ? cs.projectLeadName : '',
+    real(cs.projectLeadTitle) ? cs.projectLeadTitle : '',
+    logos.leadSignature,
+  )
+  signBlock(
+    W - 68,
+    real(cs.partnerSignatoryName) ? cs.partnerSignatoryName : '',
+    real(cs.partnerSignatoryTitle) ? cs.partnerSignatoryTitle : CERT_SECONDARY_TITLE,
+    logos.partnerSignature,
+  )
+
+  // ── Gold seal ────────────────────────────────────────────────────────────────
+  const sx = cx
+  const sy = 179
+  pdf.setGState(pdf.GState({ opacity: 0.22 }))
+  pdf.setFillColor(...GOLD)
+  pdf.ellipse(sx, sy, 13.5, 13.5, 'F')
   pdf.setGState(pdf.GState({ opacity: 1 }))
-  pdf.setDrawColor(212, 175, 55)
-  pdf.setLineWidth(0.9)
-  pdf.ellipse(sx, sy, 13, 13, 'S')
+  pdf.setDrawColor(...GOLD)
+  pdf.setLineWidth(1)
+  pdf.ellipse(sx, sy, 13.5, 13.5, 'S')
+  pdf.setLineWidth(0.3)
+  pdf.ellipse(sx, sy, 11.5, 11.5, 'S')
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(4.5)
-  pdf.setTextColor(212, 175, 55)
-  pdf.text('COMPLETION', sx, sy + 1, { align: 'center' })
+  pdf.setTextColor(...GOLD_DARK)
+  pdf.setFontSize(7)
+  pdf.text('COMPLETION', sx, sy - 0.5, { align: 'center' })
+  pdf.setFontSize(8.5)
   pdf.text('RAISSAT', sx, sy + 5, { align: 'center' })
 
-  // ── Vertical right-edge metadata ──────────────────────────────────────────────
+  // ── Certificate ID ───────────────────────────────────────────────────────────
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(5.5)
-  pdf.setTextColor(100, 140, 170)
-  pdf.text(`${certRecord.programmeDate} · ${certRecord.programmeLocation}`, W - 4, H / 2, { align: 'center', angle: 90 })
-  pdf.setFontSize(5)
-  pdf.setTextColor(212, 175, 55)
-  pdf.text(`ID: ${certRecord.certificateId}`, W - 4, H - 20, { align: 'center', angle: 90 })
+  pdf.setFontSize(8)
+  pdf.setTextColor(...SLATE)
+  pdf.text(`Certificate ID: ${certRecord.certificateId}`, cx, 196.5, { align: 'center' })
 
   return pdf as unknown as jsPDF
 }
@@ -268,11 +314,12 @@ export default function CertificatePage() {
     (!certRecord || certRecord.status === 'issued')
 
   const generateAndDownload = async (record: CertificateRecord) => {
-    const [raissat, collaborator] = await Promise.all([
+    const [raissat, leadSignature, partnerSignature] = await Promise.all([
       fetchImageDataUrl(settings.raiissatLogoUrl),
-      fetchImageDataUrl(settings.collaboratorLogoUrl),
+      fetchImageDataUrl(settings.certificateSettings.projectLeadSignatureUrl),
+      fetchImageDataUrl(settings.certificateSettings.partnerSignatureUrl),
     ])
-    const pdf = drawCertPDF(record, settings, { raissat, collaborator })
+    const pdf = drawCertPDF(record, settings, { raissat, leadSignature, partnerSignature })
     pdf.save(`Certificate_${record.participantId}_${record.certificateId}.pdf`)
   }
 

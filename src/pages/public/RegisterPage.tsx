@@ -9,7 +9,7 @@ import { auth, db } from '../../lib/firebase'
 import { Input, Select, Button, Alert } from '../../components/ui'
 import type { Department, AcademicLevel } from '../../types'
 import {
-  MAX_REGISTRATIONS, INVITE_MESSAGES, cleanCodeInput, isValidCodeFormat, hashCode,
+  DEFAULT_LIMIT, INVITE_MESSAGES, closedMessage, cleanCodeInput, isValidCodeFormat, hashCode,
   getLockRemainingMs, recordWrongAttempt, clearAttempts,
 } from '../../lib/invite'
 
@@ -83,6 +83,7 @@ export default function RegisterPage() {
   const [serverError, setServerError] = useState('')
   // 'checking' | 'open' | 'closed' | 'not-ready'
   const [regStatus, setRegStatus] = useState<'checking' | 'open' | 'closed' | 'not-ready'>('checking')
+  const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const busy = useRef(false) // blocks double-clicks / re-submits while a registration is running
 
   // Show "closed" up-front when all slots are taken (the database rules enforce this regardless)
@@ -90,8 +91,11 @@ export default function RegisterPage() {
     getDoc(doc(db, 'registrationCounter', 'state'))
       .then(snap => {
         if (!snap.exists()) setRegStatus('not-ready')
-        else if ((snap.data().count as number) >= MAX_REGISTRATIONS) setRegStatus('closed')
-        else setRegStatus('open')
+        else {
+          const lim = (snap.data().limit as number | undefined) ?? DEFAULT_LIMIT
+          setLimit(lim)
+          setRegStatus((snap.data().count as number) >= lim ? 'closed' : 'open')
+        }
       })
       .catch(() => setRegStatus('open'))
   }, [])
@@ -154,7 +158,8 @@ export default function RegisterPage() {
       // 1. Check the code first, so no account is created for a bad code
       const [inviteSnap, counterSnap] = await Promise.all([getDoc(inviteRef), getDoc(counterRef)])
       if (!counterSnap.exists()) throw new RegistrationError('not-ready')
-      if ((counterSnap.data().count as number) >= MAX_REGISTRATIONS) throw new RegistrationError('closed')
+      const lim0 = (counterSnap.data().limit as number | undefined) ?? DEFAULT_LIMIT
+      if ((counterSnap.data().count as number) >= lim0) { setLimit(lim0); throw new RegistrationError('closed') }
       if (!inviteSnap.exists()) throw new RegistrationError('invalid')
       if (inviteSnap.data().used) throw new RegistrationError('used')
 
@@ -189,7 +194,8 @@ export default function RegisterPage() {
         const ctr = await tx.get(counterRef)
         if (!ctr.exists()) throw new RegistrationError('not-ready')
         const count = ctr.data().count as number
-        if (count >= MAX_REGISTRATIONS) throw new RegistrationError('closed')
+        const slots = (ctr.data().limit as number | undefined) ?? DEFAULT_LIMIT
+        if (count >= slots) throw new RegistrationError('closed')
         if (!inv.exists()) throw new RegistrationError('invalid')
         if (inv.data().used) throw new RegistrationError('used')
 
@@ -270,7 +276,7 @@ export default function RegisterPage() {
         {regStatus === 'closed' || regStatus === 'not-ready' ? (
           <div className="bg-white border border-[#DDE3E7] rounded-xl shadow-sm p-6 sm:p-8 text-center">
             <Alert variant={regStatus === 'closed' ? 'info' : 'warning'}>
-              {regStatus === 'closed' ? INVITE_MESSAGES.closed : INVITE_MESSAGES.notReady}
+              {regStatus === 'closed' ? closedMessage(limit) : INVITE_MESSAGES.notReady}
             </Alert>
             <p className="text-center text-sm text-[#5A6472] mt-5">
               Already registered?{' '}

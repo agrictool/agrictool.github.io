@@ -61,8 +61,13 @@ export interface CertificateSettings {
   awardedToLabel: string
   bodyText: string
   coveringTopics: string
+  /** Title printed on the certificate (falls back to the default wording if empty) */
+  programmeTitleText?: string
+  /** Primary signatory (left) */
   projectLeadName: string
   projectLeadTitle: string
+  projectLeadSignatureUrl?: string
+  /** Secondary signatory (right) */
   partnerSignatoryName: string
   partnerSignatoryTitle: string
   partnerSignatureUrl?: string

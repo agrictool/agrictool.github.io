@@ -474,12 +474,13 @@ describe('invitation-only registration', () => {
   const HASH = 'a'.repeat(64)
   const NEW_UID = 'new-user-uid-777'
 
-  async function seed(opts: { used?: boolean; count?: number } = {}) {
+  async function seed(opts: { used?: boolean; count?: number; limit?: number } = {}) {
     await testEnv.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore()
       await setDoc(doc(db, 'inviteCodes', HASH), { used: !!opts.used, createdAt: 'x' })
       await setDoc(doc(db, 'inviteCodeSecrets', HASH), { code: 'ABCDEF', createdAt: 'x' })
-      await setDoc(doc(db, 'registrationCounter', 'state'), { count: opts.count ?? 0 })
+      await setDoc(doc(db, 'registrationCounter', 'state'),
+        opts.limit === undefined ? { count: opts.count ?? 0 } : { count: opts.count ?? 0, limit: opts.limit })
     })
   }
 
@@ -532,6 +533,26 @@ describe('invitation-only registration', () => {
     const db = newUserCtx().firestore()
     await assertFails(registration(db, NEW_UID, 8).commit())
     await assertFails(updateDoc(doc(db, 'registrationCounter', 'state'), { count: 0 }))
+  })
+  it('an admin-raised limit lets registration continue past 60', async () => {
+    await seed({ count: 60, limit: 70 })
+    await assertSucceeds(registration(newUserCtx().firestore(), NEW_UID, 61).commit())
+  })
+  it('registration is blocked when the (raised) limit is reached', async () => {
+    await seed({ count: 70, limit: 70 })
+    await assertFails(registration(newUserCtx().firestore(), NEW_UID, 71).commit())
+  })
+  it('only an admin can raise the limit, and only upwards', async () => {
+    await seed({ count: 5, limit: 60 })
+    await assertFails(updateDoc(doc(makeParticipantCtx().firestore(), 'registrationCounter', 'state'), { limit: 100 }))
+    await assertFails(updateDoc(doc(makeAdminCtx().firestore(), 'registrationCounter', 'state'), { limit: 40 }))
+    await assertSucceeds(updateDoc(doc(makeAdminCtx().firestore(), 'registrationCounter', 'state'), { limit: 100 }))
+  })
+  it('an admin can add more codes after registration has opened', async () => {
+    await seed()
+    const db = makeAdminCtx().firestore()
+    await assertSucceeds(setDoc(doc(db, 'inviteCodes', 'b'.repeat(64)), { used: false, createdAt: 'x' }))
+    await assertSucceeds(setDoc(doc(db, 'inviteCodeSecrets', 'b'.repeat(64)), { code: 'QWERTY', createdAt: 'x' }))
   })
   it('anyone can check one code by its hash but cannot list codes', async () => {
     await seed()

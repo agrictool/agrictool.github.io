@@ -1,4 +1,4 @@
-# Invitation-only registration (maximum 60)
+# Invitation-only registration (the admin sets the number of slots)
 
 ## How it works
 - 60 six-letter codes are saved in Firestore by the admin (Admin -> Invitation Codes). Each code is stored under the
@@ -21,3 +21,12 @@
   App Check (reCAPTCHA), or move registration into a Cloud Function (needs the paid Blaze plan).
 - Test registrations use up real codes. Do not test with the codes you will hand out.
 - People who registered before this update are not counted in the 60.
+
+## Changing the number of slots (round 7)
+- The admin decides how many people may register. Admin -> Invitation Codes -> "Open more slots": type how many new
+  codes you want, click Generate, copy/download the list, then Save. Each saved code opens one more slot
+  (limit = total codes). You can also paste codes you already have.
+- `registrationCounter/state` now holds `count` and `limit`. The rules allow an admin to RAISE the limit only
+  (never lower it or edit the count). A registration can never push count above limit.
+- A counter without a `limit` (from the first version) means the original 60, so nothing breaks on upgrade.
+- Maximum supported: 5000 slots.

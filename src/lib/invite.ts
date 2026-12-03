@@ -6,15 +6,21 @@
  * the readable code lives only in `inviteCodeSecrets`, which only administrators can read.
  */
 
-export const MAX_REGISTRATIONS = 60
+/** Slots when no limit has been stored (the original system had exactly 60). */
+export const DEFAULT_LIMIT = 60
+export const MAX_SLOTS = 5000
 export const CODE_LENGTH = 6
 
 export const INVITE_MESSAGES = {
   invalid: 'Invalid invitation code. Please enter a valid registration code.',
   used: 'This invitation code has already been used. Please provide an unused code.',
-  closed: 'Registration is now closed. The maximum number of 60 registrations has been reached. Thank you for your interest.',
   notReady: 'Registration has not opened yet. Please check back soon.',
 } as const
+
+/** Shown when every opened slot has been used. */
+export function closedMessage(limit: number): string {
+  return `Registration is now closed. The maximum number of ${limit} registrations has been reached. Thank you for your interest.`
+}
 
 /** Upper-case, letters only, max 6 characters (used while the person types). */
 export function cleanCodeInput(raw: string): string {
@@ -68,4 +74,48 @@ export function recordWrongAttempt() {
 
 export function clearAttempts() {
   try { localStorage.removeItem(KEY) } catch { /* ignore */ }
+}
+
+// ── Code generation (runs in the admin's browser using the secure random generator) ──
+const GEN_ALPHABET = 'ABCDEFGHJKMNPRSTUVWXYZ' // no I, L, O, Q (look-alikes)
+const BANNED = [
+  'FUCK', 'SHIT', 'CUNT', 'DICK', 'COCK', 'PISS', 'TWAT', 'SLUT', 'WHOR', 'RAPE', 'PORN', 'NAZI', 'KKK',
+  'ASS', 'TIT', 'SEX', 'FAG', 'DAMN', 'HELL', 'DUMB', 'GAY', 'JEW', 'NIG', 'PEN', 'BUM', 'CUM', 'FART',
+  'POO', 'PEE', 'SUCK', 'BOOB', 'HOE', 'CRAP',
+]
+
+function randomLetter(): string {
+  const cutoff = 256 - (256 % GEN_ALPHABET.length) // avoids modulo bias
+  const buf = new Uint8Array(1)
+  for (;;) {
+    crypto.getRandomValues(buf)
+    if (buf[0] < cutoff) return GEN_ALPHABET[buf[0] % GEN_ALPHABET.length]
+  }
+}
+
+function differences(a: string, b: string): number {
+  let n = 0
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++
+  return n
+}
+
+/**
+ * Makes `count` new random six-letter codes. Each differs from every existing and new code in at
+ * least 3 positions, so a single typo can never land on another valid code.
+ */
+export function generateCodes(count: number, existing: string[]): string[] {
+  const all = [...existing]
+  const fresh: string[] = []
+  let guard = 0
+  while (fresh.length < count) {
+    if (++guard > 500000) throw new Error('Could not generate enough distinct codes. Try a smaller number.')
+    let c = ''
+    for (let i = 0; i < CODE_LENGTH; i++) c += randomLetter()
+    if (BANNED.some(w => c.includes(w))) continue
+    if (new Set(c).size < 4) continue
+    if (all.some(o => differences(o, c) < 3)) continue
+    all.push(c)
+    fresh.push(c)
+  }
+  return fresh
 }
